@@ -9262,9 +9262,23 @@ static int kallsyms_cb(unsigned long long sym_addr, char sym_type,
 	return 0;
 }
 
-static int bpf_object__read_kallsyms_file(struct bpf_object *obj)
+static int bpf_object__resolve_ksyms_kallsyms(struct bpf_object *obj)
 {
-	return libbpf_kallsyms_parse(kallsyms_cb, obj);
+	struct extern_desc *ext;
+	int i;
+
+	if (!obj->gen_loader)
+		return libbpf_kallsyms_parse(kallsyms_cb, obj);
+
+	for (i = 0; i < obj->nr_extern; i++) {
+		ext = &obj->externs[i];
+		if (ext->type != EXT_KSYM || ext->ksym.type_id)
+			continue;
+
+		ext->is_set = true;
+		ext->ksym.addr = 0;
+	}
+	return 0;
 }
 
 static int find_ksym_btf_id(struct bpf_object *obj, const char *ksym_name,
@@ -9540,7 +9554,7 @@ static int bpf_object__resolve_externs(struct bpf_object *obj,
 			return -EINVAL;
 	}
 	if (need_kallsyms) {
-		err = bpf_object__read_kallsyms_file(obj);
+		err = bpf_object__resolve_ksyms_kallsyms(obj);
 		if (err)
 			return -EINVAL;
 	}
